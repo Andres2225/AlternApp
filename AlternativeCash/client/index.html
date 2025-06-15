@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+    <title>AlternApp - Billetera Digital Escolar</title>
+    <meta name="description" content="Billetera digital para manejar Alternativos Santarrosanos de forma segura y fácil en el ambiente escolar" />
+    
+    <!-- PWA Meta Tags -->
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#DC2626" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="AlternApp" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    
+    <!-- Open Graph Meta Tags -->
+    <meta property="og:title" content="AlternApp - Billetera Digital Escolar" />
+    <meta property="og:description" content="Maneja tus Alternativos Santarrosanos de forma segura y fácil" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="/" />
+    <meta property="og:image" content="data:image/svg+xml,%3Csvg width='512' height='512' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12 2C13.1 2 14 2.9 14 4C14 5.1 13.1 6 12 6C10.9 6 10 5.1 10 4C10 2.9 10.9 2 12 2M21 9C21 7 19 5.5 16.5 5.5C13.5 5.5 12 7 12 7S10.5 5.5 7.5 5.5C5 5.5 3 7 3 9C3 11.5 12 22 12 22S21 11.5 21 9Z' fill='%23DC2626'/%3E%3C/svg%3E" />
+    
+    <!-- Apple Touch Icons -->
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg width='180' height='180' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12 2C13.1 2 14 2.9 14 4C14 5.1 13.1 6 12 6C10.9 6 10 5.1 10 4C10 2.9 10.9 2 12 2M21 9C21 7 19 5.5 16.5 5.5C13.5 5.5 12 7 12 7S10.5 5.5 7.5 5.5C5 5.5 3 7 3 9C3 11.5 12 22 12 22S21 11.5 21 9Z' fill='%23DC2626'/%3E%3C/svg%3E" />
+    
+    <!-- Favicon -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg width='32' height='32' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12 2C13.1 2 14 2.9 14 4C14 5.1 13.1 6 12 6C10.9 6 10 5.1 10 4C10 2.9 10.9 2 12 2M21 9C21 7 19 5.5 16.5 5.5C13.5 5.5 12 7 12 7S10.5 5.5 7.5 5.5C5 5.5 3 7 3 9C3 11.5 12 22 12 22S21 11.5 21 9Z' fill='%23DC2626'/%3E%3C/svg%3E" />
+    
+    <!-- Preload critical resources -->
+    <link rel="preload" href="/src/main.tsx" as="script" />
+    <link rel="preload" href="/src/index.css" as="style" />
+    
+    <!-- Microsoft Tiles -->
+    <meta name="msapplication-TileColor" content="#DC2626" />
+    <meta name="msapplication-TileImage" content="data:image/svg+xml,%3Csvg width='144' height='144' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12 2C13.1 2 14 2.9 14 4C14 5.1 13.1 6 12 6C10.9 6 10 5.1 10 4C10 2.9 10.9 2 12 2M21 9C21 7 19 5.5 16.5 5.5C13.5 5.5 12 7 12 7S10.5 5.5 7.5 5.5C5 5.5 3 7 3 9C3 11.5 12 22 12 22S21 11.5 21 9Z' fill='%23DC2626'/%3E%3C/svg%3E" />
+    
+    <!-- Font Awesome for compatibility with design -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    
+    <!-- Security Headers -->
+    <meta http-equiv="X-Content-Type-Options" content="nosniff" />
+    <meta http-equiv="X-Frame-Options" content="DENY" />
+    <meta http-equiv="X-XSS-Protection" content="1; mode=block" />
+  </head>
+  <body class="font-sans antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    
+    <!-- Service Worker Registration -->
+    <script>
+      // Register service worker for PWA functionality
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js')
+            .then((registration) => {
+              console.log('SW registered: ', registration);
+              
+              // Handle updates
+              registration.addEventListener('updatefound', () => {
+                const newWorker = registration.installing;
+                if (newWorker) {
+                  newWorker.addEventListener('statechange', () => {
+                    if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                      // New content available, notify user
+                      if (confirm('Nueva versión disponible. ¿Recargar la aplicación?')) {
+                        newWorker.postMessage({ type: 'SKIP_WAITING' });
+                        window.location.reload();
+                      }
+                    }
+                  });
+                }
+              });
+            })
+            .catch((registrationError) => {
+              console.log('SW registration failed: ', registrationError);
+            });
+        });
+        
+        // Handle service worker messages
+        navigator.serviceWorker.addEventListener('message', (event) => {
+          if (event.data && event.data.type === 'SYNC_OFFLINE_DATA') {
+            // Trigger offline data sync in the app
+            window.dispatchEvent(new CustomEvent('sync-offline-data'));
+          }
+        });
+      }
+      
+      // PWA install prompt
+      let deferredPrompt;
+      window.addEventListener('beforeinstallprompt', (e) => {
+        // Prevent Chrome 67 and earlier from automatically showing the prompt
+        e.preventDefault();
+        // Stash the event so it can be triggered later
+        deferredPrompt = e;
+        
+        // Show install button or banner
+        const installBanner = document.createElement('div');
+        installBanner.innerHTML = `
+          <div style="position: fixed; bottom: 20px; left: 20px; right: 20px; background: #DC2626; color: white; padding: 12px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); z-index: 1000; max-width: 400px; margin: 0 auto;">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <div style="flex: 1;">
+                <p style="margin: 0; font-weight: 600; font-size: 14px;">¡Instala AlternApp!</p>
+                <p style="margin: 4px 0 0 0; font-size: 12px; opacity: 0.9;">Accede más rápido a tu billetera digital</p>
+              </div>
+              <div style="display: flex; gap: 8px; margin-left: 12px;">
+                <button id="install-app" style="background: white; color: #DC2626; border: none; padding: 8px 12px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer;">Instalar</button>
+                <button id="dismiss-install" style="background: transparent; color: white; border: 1px solid rgba(255,255,255,0.3); padding: 8px 12px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer;">Más tarde</button>
+              </div>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(installBanner);
+        
+        // Handle install button click
+        document.getElementById('install-app').addEventListener('click', () => {
+          // Show the prompt
+          deferredPrompt.prompt();
+          // Wait for the user to respond to the prompt
+          deferredPrompt.userChoice.then((choiceResult) => {
+            if (choiceResult.outcome === 'accepted') {
+              console.log('User accepted the install prompt');
+            } else {
+              console.log('User dismissed the install prompt');
+            }
+            deferredPrompt = null;
+            document.body.removeChild(installBanner);
+          });
+        });
+        
+        // Handle dismiss button click
+        document.getElementById('dismiss-install').addEventListener('click', () => {
+          document.body.removeChild(installBanner);
+        });
+        
+        // Auto-dismiss after 10 seconds
+        setTimeout(() => {
+          if (document.body.contains(installBanner)) {
+            document.body.removeChild(installBanner);
+          }
+        }, 10000);
+      });
+      
+      // Track app install
+      window.addEventListener('appinstalled', (evt) => {
+        console.log('AlternApp was installed');
+      });
+      
+      // Online/Offline detection
+      window.addEventListener('online', () => {
+        console.log('App is online');
+        document.dispatchEvent(new CustomEvent('network-status-change', { detail: { online: true } }));
+      });
+      
+      window.addEventListener('offline', () => {
+        console.log('App is offline');
+        document.dispatchEvent(new CustomEvent('network-status-change', { detail: { online: false } }));
+      });
+      
+      // Prevent zooming on form inputs (mobile)
+      document.addEventListener('touchstart', function(event) {
+        if (event.touches.length > 1) {
+          event.preventDefault();
+        }
+      });
+      
+      let lastTouchEnd = 0;
+      document.addEventListener('touchend', function(event) {
+        const now = (new Date()).getTime();
+        if (now - lastTouchEnd <= 300) {
+          event.preventDefault();
+        }
+        lastTouchEnd = now;
+      }, false);
+    </script>
+    
+    <!-- This is a replit script which adds a banner on the top of the page when opened in development mode outside the replit environment -->
+    <script type="text/javascript" src="https://replit.com/public/js/replit-dev-banner.js"></script>
+  </body>
+</html>
