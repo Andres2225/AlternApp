@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 
@@ -17,7 +16,6 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [userType, setUserType] = useState("student");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -43,10 +41,10 @@ export default function RegisterPage() {
       return;
     }
 
-    if (password.length < 6) {
+    if (password.length < 10) {
       toast({
         title: "Error",
-        description: "La contraseña debe tener al menos 6 caracteres",
+        description: "La contraseña debe tener al menos 10 caracteres",
         variant: "destructive",
       });
       return;
@@ -54,7 +52,7 @@ export default function RegisterPage() {
 
     setIsLoading(true);
     try {
-      await register(name, email, password, userType);
+      await register(name, email, password);
       toast({
         title: "Éxito",
         description: "Cuenta creada correctamente",
@@ -128,22 +126,6 @@ export default function RegisterPage() {
 
           <div>
             <Label className="block text-sm font-medium text-gray-700 mb-2">
-              Tipo de Usuario
-            </Label>
-            <Select value={userType} onValueChange={setUserType}>
-              <SelectTrigger className="w-full px-4 py-3 rounded-xl">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="student">Estudiante</SelectItem>
-                <SelectItem value="teacher">Docente</SelectItem>
-                <SelectItem value="admin">Administrador</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          
-          <div>
-            <Label className="block text-sm font-medium text-gray-700 mb-2">
               Contraseña
             </Label>
             <div className="relative">
@@ -154,7 +136,7 @@ export default function RegisterPage() {
                 className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-red-500 pr-12"
                 placeholder="••••••••"
                 required
-                minLength={6}
+                minLength={10}
               />
               <Button
                 type="button"
@@ -180,7 +162,7 @@ export default function RegisterPage() {
                 className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-red-500 pr-12"
                 placeholder="••••••••"
                 required
-                minLength={6}
+                minLength={10}
               />
               <Button
                 type="button"

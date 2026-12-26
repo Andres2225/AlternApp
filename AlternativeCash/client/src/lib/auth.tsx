@@ -16,7 +16,7 @@ interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, userType: string) => Promise<void>;
+  register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => void;
 }
@@ -27,7 +27,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
 
-  const { data: user, isLoading, refetch } = useQuery({
+  const { data: user, isLoading, refetch } = useQuery<User | null>({
     queryKey: ["/api/auth/me"],
     retry: false,
   });
@@ -39,6 +39,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     },
     onSuccess: (userData) => {
       queryClient.setQueryData(["/api/auth/me"], userData);
+      localStorage.removeItem("alternapp_offline_pending_transactions");
       // Save user data for offline access
       localStorage.setItem('alternapp_user', JSON.stringify(userData));
       setLocation("/dashboard");
@@ -46,12 +47,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
 
   const registerMutation = useMutation({
-    mutationFn: async ({ name, email, password, userType }: { name: string; email: string; password: string; userType: string }) => {
-      const response = await apiRequest("POST", "/api/auth/register", { name, email, password, userType });
+    mutationFn: async ({ name, email, password }: { name: string; email: string; password: string }) => {
+      const response = await apiRequest("POST", "/api/auth/register", { name, email, password });
       return response.json();
     },
     onSuccess: (userData) => {
       queryClient.setQueryData(["/api/auth/me"], userData);
+      localStorage.removeItem("alternapp_offline_pending_transactions");
       // Save user data for offline access
       localStorage.setItem('alternapp_user', JSON.stringify(userData));
       setLocation("/dashboard");
@@ -79,8 +81,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await loginMutation.mutateAsync({ email, password });
   };
 
-  const register = async (name: string, email: string, password: string, userType: string) => {
-    await registerMutation.mutateAsync({ name, email, password, userType });
+  const register = async (name: string, email: string, password: string) => {
+    await registerMutation.mutateAsync({ name, email, password });
   };
 
   const logout = async () => {
@@ -116,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user,
+      user: user ?? null,
       isLoading,
       login,
       register,

@@ -41,7 +41,7 @@ export default function WelcomePage() {
         Maneja tus Alternativos Santarrosanos de forma segura y fácil
       </p>
       
-      <div className="w-full space-y-4">
+      <div className="w-full max-w-sm space-y-4">
         <Button
           onClick={() => setLocation("/login")}
           className="w-full bg-white text-red-600 py-4 rounded-xl font-semibold text-lg shadow-lg hover:bg-gray-50 transition-colors h-auto"

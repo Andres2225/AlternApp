@@ -11,20 +11,22 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import BottomNav from "@/components/bottom-nav";
 import { ArrowLeft, QrCode, Wallet } from "lucide-react";
+import { spendingCategories } from "@shared/finance";
 
 export default function SendMoneyPage() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
-  const { isOffline, saveOfflineData } = useOffline();
+  const { isOffline } = useOffline();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const [toEnrollment, setToEnrollment] = useState("");
   const [amount, setAmount] = useState("");
   const [concept, setConcept] = useState("");
+  const [category, setCategory] = useState<(typeof spendingCategories)[number]>("Otros");
   const [recipientInfo, setRecipientInfo] = useState<{ name: string; enrollmentNumber: string } | null>(null);
 
-  const { data: exchangeRate = "300" } = useQuery({
+  const { data: exchangeRate = "300" } = useQuery<string | { value: string }>({
     queryKey: ["/api/config/exchange_rate"],
     enabled: !!user && !isOffline,
   });
@@ -48,17 +50,9 @@ export default function SendMoneyPage() {
   });
 
   const { mutate: sendMoney, isPending: isSending } = useMutation({
-    mutationFn: async (data: { toEnrollment: string; amount: string; concept?: string }) => {
+    mutationFn: async (data: { toEnrollment: string; amount: string; concept?: string; category: string }) => {
       if (isOffline) {
-        // Save for later sync
-        const pendingTransactions = JSON.parse(localStorage.getItem('alternapp_offline_pending_transactions') || '[]');
-        pendingTransactions.push({
-          ...data,
-          timestamp: new Date().toISOString(),
-          fromUser: user?.enrollmentNumber,
-        });
-        saveOfflineData('pending_transactions', pendingTransactions);
-        throw new Error("Sin conexión. La transacción se enviará cuando vuelvas a estar en línea.");
+        throw new Error("Conéctate a Internet para confirmar la transferencia.");
       }
 
       const response = await apiRequest("POST", "/api/transactions", data);
@@ -71,6 +65,8 @@ export default function SendMoneyPage() {
       });
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       queryClient.invalidateQueries({ queryKey: ["/api/transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/budgets"] });
       setLocation("/dashboard");
     },
     onError: (error: Error) => {
@@ -83,8 +79,9 @@ export default function SendMoneyPage() {
   });
 
   const handleLookupUser = () => {
-    if (toEnrollment && !isOffline) {
-      lookupUser(toEnrollment);
+    const enrollment = toEnrollment.trim().toUpperCase();
+    if (enrollment && !isOffline) {
+      lookupUser(enrollment);
     }
   };
 
@@ -130,10 +127,11 @@ export default function SendMoneyPage() {
       return;
     }
 
-    sendMoney({ toEnrollment, amount, concept });
+    sendMoney({ toEnrollment: toEnrollment.trim().toUpperCase(), amount, concept, category });
   };
 
-  const amountInCOP = amount ? (parseFloat(amount) * parseFloat(exchangeRate.value || exchangeRate)).toLocaleString('es-CO') : "0";
+  const currentExchangeRate = typeof exchangeRate === "string" ? exchangeRate : exchangeRate.value;
+  const amountInCOP = amount ? (parseFloat(amount) * parseFloat(currentExchangeRate || "300")).toLocaleString('es-CO') : "0";
   const remainingBalance = amount ? (parseFloat(user?.balance || "0") - parseFloat(amount)).toLocaleString() : user?.balance || "0";
 
   return (
@@ -229,6 +227,19 @@ export default function SendMoneyPage() {
 
         <div>
           <Label className="block text-sm font-medium text-gray-700 mb-2">
+            Categoría del gasto
+          </Label>
+          <select
+            value={category}
+            onChange={(event) => setCategory(event.target.value as (typeof spendingCategories)[number])}
+            className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500"
+          >
+            {spendingCategories.map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </div>
+
+        <div>
+          <Label className="block text-sm font-medium text-gray-700 mb-2">
             Concepto (Opcional)
           </Label>
           <Input
@@ -263,7 +274,7 @@ export default function SendMoneyPage() {
         <div className="space-y-3">
           <Button
             type="submit"
-            disabled={isSending || !toEnrollment || !amount}
+            disabled={isSending || isOffline || !toEnrollment || !amount}
             className="w-full bg-red-600 text-white py-4 rounded-xl font-semibold hover:bg-red-700 transition-colors h-auto"
           >
             {isSending ? "Enviando..." : "Enviar Dinero"}

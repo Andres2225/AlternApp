@@ -9,6 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import BottomNav from "@/components/bottom-nav";
 import { ArrowLeft, ShoppingCart, Plus } from "lucide-react";
+import { useOffline } from "@/lib/offline";
 
 interface Product {
   id: number;
@@ -23,6 +24,7 @@ interface Product {
 export default function StorePage() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
+  const { isOffline } = useOffline();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [selectedCategory, setSelectedCategory] = useState("Todos");
@@ -45,6 +47,8 @@ export default function StorePage() {
       });
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/budgets"] });
       setCart({});
     },
     onError: (error: Error) => {
@@ -56,11 +60,38 @@ export default function StorePage() {
     },
   });
 
+  const { mutate: checkout, isPending: isCheckingOut } = useMutation({
+    mutationFn: async () => {
+      const items = Object.entries(cart)
+        .filter(([, quantity]) => quantity > 0)
+        .map(([productId, quantity]) => ({ productId: Number(productId), quantity }));
+      const response = await apiRequest("POST", "/api/checkout", { items });
+      return response.json() as Promise<{ receiptCode: string }[]>;
+    },
+    onSuccess: (purchases) => {
+      toast({
+        title: "Compra completada",
+        description: `Recibos: ${purchases.map((purchase) => purchase.receiptCode).join(", ")}`,
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/purchases"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/budgets"] });
+      setCart({});
+    },
+    onError: (error: Error) => toast({
+      title: "No se pudo completar la compra",
+      description: error.message,
+      variant: "destructive",
+    }),
+  });
+
   if (!user) {
     return null;
   }
 
-  const categories = ["Todos", ...new Set(products.map(p => p.category))];
+  const categories = ["Todos", ...Array.from(new Set(products.map(p => p.category)))];
   const filteredProducts = selectedCategory === "Todos" 
     ? products 
     : products.filter(p => p.category === selectedCategory);
@@ -238,7 +269,7 @@ export default function StorePage() {
                     {cart[product.id] && (
                       <Button
                         onClick={() => handlePurchase(product.id)}
-                        disabled={isPending}
+                        disabled={isPending || isOffline}
                         size="sm"
                         className="bg-green-600 hover:bg-green-700 text-white"
                       >
@@ -266,17 +297,11 @@ export default function StorePage() {
                   </p>
                 </div>
                 <Button
-                  onClick={() => {
-                    // For now, we'll just show a message. In a full implementation,
-                    // this would open a cart/checkout modal
-                    toast({
-                      title: "Carrito",
-                      description: "Selecciona 'Comprar' en cada producto para proceder",
-                    });
-                  }}
+                  onClick={() => checkout()}
+                  disabled={isCheckingOut || isOffline}
                   className="bg-red-600 hover:bg-red-700 text-white"
                 >
-                  Ver Carrito
+                  {isCheckingOut ? "Procesando…" : isOffline ? "Sin conexión" : "Pagar carrito"}
                 </Button>
               </div>
             </Card>

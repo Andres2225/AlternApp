@@ -10,15 +10,42 @@ interface QRScannerProps {
   onScanSuccess: (enrollmentNumber: string) => void;
 }
 
+interface BarcodeDetectorResult {
+  rawValue: string;
+}
+
+interface BarcodeDetectorInstance {
+  detect(source: CanvasImageSource): Promise<BarcodeDetectorResult[]>;
+}
+
+type BarcodeDetectorConstructor = new (options: { formats: string[] }) => BarcodeDetectorInstance;
+
 export default function QRScanner({ onScanSuccess }: QRScannerProps) {
   const { toast } = useToast();
   const [isScanning, setIsScanning] = useState(false);
   const [manualInput, setManualInput] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const detectorRef = useRef<BarcodeDetectorInstance | null>(null);
+  const scanFrameRef = useRef<number | null>(null);
+
+  const getEnrollmentFromQR = (value: string) => {
+    const match = value.match(/\bMAT-\d{4}\b/i);
+    return match?.[0].toUpperCase();
+  };
 
   const startCamera = async () => {
     try {
+      const Detector = (window as Window & { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
+      if (!Detector) {
+        toast({
+          title: "Escáner no compatible",
+          description: "Este navegador no admite lectura de QR. Ingresa la matrícula manualmente.",
+          variant: "destructive",
+        });
+        return;
+      }
+      detectorRef.current = new Detector({ formats: ["qr_code"] });
       const stream = await navigator.mediaDevices.getUserMedia({ 
         video: { 
           facingMode: 'environment' // Use back camera if available
@@ -45,17 +72,48 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
       streamRef.current.getTracks().forEach(track => track.stop());
       streamRef.current = null;
     }
+    if (scanFrameRef.current !== null) {
+      cancelAnimationFrame(scanFrameRef.current);
+      scanFrameRef.current = null;
+    }
     setIsScanning(false);
   };
 
-  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (file) {
-      // In a real implementation, you would use a QR code reading library
-      // to process the image file and extract the QR code data
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const Detector = (window as Window & { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
+      if (!Detector) {
+        toast({
+          title: "Escáner no compatible",
+          description: "Este navegador no admite lectura de imágenes QR.",
+          variant: "destructive",
+        });
+        return;
+      }
+      const image = await createImageBitmap(file);
+      try {
+        const [result] = await new Detector({ formats: ["qr_code"] }).detect(image);
+        const enrollment = result && getEnrollmentFromQR(result.rawValue);
+        if (enrollment) {
+          onScanSuccess(enrollment);
+          return;
+        }
+      } finally {
+        image.close();
+      }
       toast({
-        title: "Función no disponible",
-        description: "El escaneo desde archivo no está implementado. Usa la entrada manual.",
+        title: "Código no reconocido",
+        description: "La imagen no contiene una matrícula AlternApp válida.",
+        variant: "destructive",
+      });
+    } catch (error) {
+      console.error("QR image scan failed:", error);
+      toast({
+        title: "No se pudo leer la imagen",
+        description: "Prueba con una imagen más nítida o ingresa la matrícula manualmente.",
         variant: "destructive",
       });
     }
@@ -64,9 +122,8 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (manualInput.trim()) {
-      // Validate enrollment number format
-      if (manualInput.match(/^MAT-\d{4}$/)) {
-        onScanSuccess(manualInput.trim());
+      if (manualInput.trim().match(/^MAT-\d{4}$/i)) {
+        onScanSuccess(manualInput.trim().toUpperCase());
       } else {
         toast({
           title: "Formato Inválido",
@@ -77,22 +134,33 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
     }
   };
 
-  // Mock QR detection - in a real app, you would use a QR detection library
-  const simulateQRDetection = () => {
-    // This is just for demonstration - replace with actual QR detection
-    setTimeout(() => {
-      if (isScanning) {
-        const mockQR = "MAT-0123"; // Mock detected QR
-        onScanSuccess(mockQR);
-      }
-    }, 3000);
-  };
-
   useEffect(() => {
-    if (isScanning) {
-      simulateQRDetection();
-    }
-  }, [isScanning]);
+    if (!isScanning || !detectorRef.current) return;
+    let cancelled = false;
+    const scanFrame = async () => {
+      if (cancelled) return;
+      const video = videoRef.current;
+      if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        try {
+          const [result] = await detectorRef.current!.detect(video);
+          const enrollment = result && getEnrollmentFromQR(result.rawValue);
+          if (enrollment) {
+            stopCamera();
+            onScanSuccess(enrollment);
+            return;
+          }
+        } catch (error) {
+          console.error("QR camera scan failed:", error);
+        }
+      }
+      if (!cancelled) scanFrameRef.current = requestAnimationFrame(scanFrame);
+    };
+    scanFrameRef.current = requestAnimationFrame(scanFrame);
+    return () => {
+      cancelled = true;
+      if (scanFrameRef.current !== null) cancelAnimationFrame(scanFrameRef.current);
+    };
+  }, [isScanning, onScanSuccess]);
 
   useEffect(() => {
     return () => {

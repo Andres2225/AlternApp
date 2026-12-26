@@ -7,12 +7,23 @@ import { Card } from "@/components/ui/card";
 import BottomNav from "@/components/bottom-nav";
 import { ArrowLeft, Send, ArrowUpRight, ArrowDownLeft } from "lucide-react";
 
+interface HistoryTransaction {
+  id: number;
+  fromUserId: number;
+  toUserId: number;
+  amount: string;
+  concept?: string | null;
+  createdAt: string;
+  fromUser?: { name: string; enrollmentNumber: string } | null;
+  toUser?: { name: string; enrollmentNumber: string } | null;
+}
+
 export default function TransactionHistoryPage() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
   const { isOffline, getOfflineData } = useOffline();
 
-  const { data: transactions = [], isLoading } = useQuery({
+  const { data: transactions = [], isLoading } = useQuery<HistoryTransaction[]>({
     queryKey: ["/api/transactions"],
     enabled: !!user && !isOffline,
   });
@@ -21,7 +32,7 @@ export default function TransactionHistoryPage() {
     return null;
   }
 
-  const displayTransactions = isOffline ? getOfflineData('transactions') || [] : transactions;
+  const displayTransactions: HistoryTransaction[] = isOffline ? getOfflineData('transactions') || [] : transactions;
 
   if (isLoading && !isOffline) {
     return (

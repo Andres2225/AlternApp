@@ -6,11 +6,19 @@ import { Card } from "@/components/ui/card";
 import BottomNav from "@/components/bottom-nav";
 import { ArrowLeft, Bell, Calendar } from "lucide-react";
 
+interface NewsArticle {
+  id: number;
+  title: string;
+  content: string;
+  createdAt: string;
+  author?: { name: string } | null;
+}
+
 export default function NewsPage() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
 
-  const { data: news = [], isLoading } = useQuery({
+  const { data: news = [], isLoading } = useQuery<NewsArticle[]>({
     queryKey: ["/api/news"],
     enabled: !!user,
   });

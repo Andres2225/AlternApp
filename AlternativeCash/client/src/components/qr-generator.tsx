@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Share, Download, Copy } from "lucide-react";
+import { QrCode, Share, Download, Copy } from "lucide-react";
+import QRCode from "qrcode";
 
 interface QRGeneratorProps {
   user: {
@@ -15,61 +16,25 @@ export default function QRGenerator({ user }: QRGeneratorProps) {
   const { toast } = useToast();
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
 
-  // Generate QR code using qrcode library (would need to be installed)
-  // For now, we'll use a simple data URL approach
-  const generateQR = async () => {
-    try {
-      // In a real implementation, you would use a QR code library like 'qrcode'
-      // For now, we'll create a simple QR representation
-      const qrData = user.enrollmentNumber;
-      
-      // This would be replaced with actual QR code generation
-      // const QRCode = require('qrcode');
-      // const dataUrl = await QRCode.toDataURL(qrData);
-      // setQrDataUrl(dataUrl);
-      
-      // Placeholder for QR code generation
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-      canvas.width = 200;
-      canvas.height = 200;
-      
-      if (ctx) {
-        // Simple placeholder pattern
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, 200, 200);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(10, 10, 180, 180);
-        ctx.fillStyle = '#000000';
-        ctx.font = '12px Arial';
-        ctx.textAlign = 'center';
-        ctx.fillText(qrData, 100, 100);
-        
-        // Add some QR-like pattern
-        for (let i = 0; i < 20; i++) {
-          for (let j = 0; j < 20; j++) {
-            if ((i + j) % 3 === 0) {
-              ctx.fillRect(i * 9 + 10, j * 9 + 10, 8, 8);
-            }
-          }
-        }
-        
-        setQrDataUrl(canvas.toDataURL());
-      }
-    } catch (error) {
-      console.error('Error generating QR code:', error);
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(user.enrollmentNumber, {
+      width: 256,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: { dark: "#111827", light: "#ffffff" },
+    }).then((dataUrl) => {
+      if (active) setQrDataUrl(dataUrl);
+    }).catch((error: unknown) => {
+      console.error("Error generating QR code:", error);
       toast({
         title: "Error",
         description: "No se pudo generar el código QR",
         variant: "destructive",
       });
-    }
-  };
-
-  // Generate QR on component mount
-  useState(() => {
-    generateQR();
-  });
+    });
+    return () => { active = false; };
+  }, [user.enrollmentNumber, toast]);
 
   const handleShare = async () => {
     try {

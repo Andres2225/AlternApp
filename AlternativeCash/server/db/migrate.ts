@@ -1,6 +1,5 @@
-import { drizzle } from "drizzle-orm/postgres-js";
+import { readFileSync, readdirSync } from "fs";
 import postgres from "postgres";
-import { readFileSync } from "fs";
 import { join } from "path";
 
 if (!process.env.DATABASE_URL) {
@@ -8,32 +7,37 @@ if (!process.env.DATABASE_URL) {
 }
 
 const client = postgres(process.env.DATABASE_URL);
-const db = drizzle(client);
 
 export async function runMigrations() {
   try {
     console.log("Running database migrations...");
-    
-    // Read and execute the initial migration
-    const migrationPath = join(process.cwd(), "migrations", "0001_initial.sql");
-    const migrationSQL = readFileSync(migrationPath, "utf8");
-    
-    // Split the SQL into individual statements and execute them
-    const statements = migrationSQL
-      .split(';')
-      .map(s => s.trim())
-      .filter(s => s.length > 0);
-    
-    for (const statement of statements) {
-      try {
-        await client.unsafe(statement);
-      } catch (error) {
-        // Ignore errors for statements that already exist
-        if (!error.message?.includes('already exists')) {
-          console.error("Migration error:", error);
-          throw error;
+
+    await client`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        name TEXT PRIMARY KEY,
+        applied_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `;
+
+    const migrationDirectory = join(process.cwd(), "migrations");
+    const migrationFiles = readdirSync(migrationDirectory)
+      .filter((file) => /^\d+_.+\.sql$/.test(file))
+      .sort();
+
+    for (const name of migrationFiles) {
+      const [applied] = await client`
+        SELECT name FROM schema_migrations WHERE name = ${name}
+      `;
+      if (applied) continue;
+
+      const migrationSQL = readFileSync(join(migrationDirectory, name), "utf8");
+      const statements = migrationSQL.split(";").map((statement) => statement.trim()).filter(Boolean);
+      await client.begin(async (transaction) => {
+        for (const statement of statements) {
+          await transaction.unsafe(statement);
         }
-      }
+        await transaction`INSERT INTO schema_migrations (name) VALUES (${name})`;
+      });
     }
     
     console.log("Database migrations completed successfully");

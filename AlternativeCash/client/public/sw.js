@@ -1,14 +1,10 @@
-const CACHE_NAME = 'alternapp-v1';
+const CACHE_NAME = 'alternapp-v2';
 const STATIC_RESOURCES = [
   '/',
   '/manifest.json',
   '/src/main.tsx',
   '/src/index.css'
 ];
-
-const OFFLINE_FALLBACKS = {
-  '/api/': '/offline-api-fallback.json'
-};
 
 // Install event - cache static resources
 self.addEventListener('install', (event) => {
@@ -73,31 +69,11 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(handleStaticRequest(request));
 });
 
-// Handle API requests with network-first strategy
+// Authenticated API responses must stay out of the shared service-worker cache.
 async function handleApiRequest(request) {
-  const cache = await caches.open(CACHE_NAME);
-  
   try {
-    // Try network first
-    const networkResponse = await fetch(request);
-    
-    // Cache successful responses for offline access
-    if (networkResponse.ok) {
-      const responseClone = networkResponse.clone();
-      await cache.put(request, responseClone);
-    }
-    
-    return networkResponse;
+    return await fetch(request);
   } catch (error) {
-    console.log('Service Worker: Network failed, trying cache for:', request.url);
-    
-    // Try cache
-    const cachedResponse = await cache.match(request);
-    if (cachedResponse) {
-      return cachedResponse;
-    }
-    
-    // Return offline fallback for API requests
     return new Response(
       JSON.stringify({
         error: 'Sin conexión',
@@ -146,34 +122,6 @@ async function handleStaticRequest(request) {
     
     // Return generic offline response
     return new Response('Offline', { status: 503 });
-  }
-}
-
-// Handle background sync for offline transactions
-self.addEventListener('sync', (event) => {
-  console.log('Service Worker: Background sync triggered:', event.tag);
-  
-  if (event.tag === 'sync-transactions') {
-    event.waitUntil(syncOfflineTransactions());
-  }
-});
-
-// Sync offline transactions when connection is restored
-async function syncOfflineTransactions() {
-  try {
-    console.log('Service Worker: Syncing offline transactions...');
-    
-    // Get offline data from IndexedDB or send message to app
-    const clients = await self.clients.matchAll();
-    clients.forEach(client => {
-      client.postMessage({
-        type: 'SYNC_OFFLINE_DATA'
-      });
-    });
-    
-    console.log('Service Worker: Offline sync completed');
-  } catch (error) {
-    console.error('Service Worker: Offline sync failed:', error);
   }
 }
 
