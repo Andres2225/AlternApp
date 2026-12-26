@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import BottomNav from "@/components/bottom-nav";
+import { spendingCategories } from "@shared/finance";
 import { 
   Users, 
   TrendingUp, 
@@ -27,8 +28,57 @@ import {
   Calculator,
   Newspaper,
   Store,
-  ArrowLeft
+  ArrowLeft,
+  ScrollText
 } from "lucide-react";
+
+interface AdminStats {
+  totalUsers: number;
+  totalAS: string;
+}
+
+interface AdminUser {
+  id: number;
+  name: string;
+  email: string;
+  enrollmentNumber: string;
+  userType: "student" | "teacher" | "admin";
+  balance: string;
+  isBlocked: boolean;
+}
+
+interface AdminTransaction {
+  id: number;
+  amount: string;
+  createdAt: string;
+  fromUser?: { name: string; enrollmentNumber: string } | null;
+  toUser?: { name: string; enrollmentNumber: string } | null;
+}
+
+interface AdminProduct {
+  id: number;
+  name: string;
+  description: string | null;
+  price: string;
+  stock: number;
+  category: string;
+  imageUrl: string | null;
+}
+
+interface AdminNews {
+  id: number;
+  title: string;
+  content: string;
+  createdAt: string;
+}
+
+interface AdminAuditEvent {
+  id: number;
+  action: string;
+  entityType: string;
+  entityId: number | null;
+  createdAt: string;
+}
 
 export default function AdminPage() {
   const [, setLocation] = useLocation();
@@ -58,36 +108,43 @@ export default function AdminPage() {
   });
 
   const [exchangeRate, setExchangeRate] = useState("");
+  const [creditAmounts, setCreditAmounts] = useState<Record<number, string>>({});
+  const [creditReasons, setCreditReasons] = useState<Record<number, string>>({});
 
   // Queries
-  const { data: stats } = useQuery({
+  const { data: stats } = useQuery<AdminStats>({
     queryKey: ["/api/admin/stats"],
     enabled: !!user && user.userType === "admin",
   });
 
-  const { data: allUsers = [] } = useQuery({
+  const { data: allUsers = [] } = useQuery<AdminUser[]>({
     queryKey: ["/api/admin/users"],
     enabled: !!user && user.userType === "admin",
   });
 
-  const { data: allTransactions = [] } = useQuery({
+  const { data: allTransactions = [] } = useQuery<AdminTransaction[]>({
     queryKey: ["/api/admin/transactions"],
     enabled: !!user && user.userType === "admin",
   });
 
-  const { data: products = [] } = useQuery({
+  const { data: products = [] } = useQuery<AdminProduct[]>({
     queryKey: ["/api/products"],
     enabled: !!user && user.userType === "admin",
   });
 
-  const { data: news = [] } = useQuery({
+  const { data: news = [] } = useQuery<AdminNews[]>({
     queryKey: ["/api/news"],
     enabled: !!user && user.userType === "admin",
   });
 
-  const { data: currentExchangeRate } = useQuery({
+  const { data: currentExchangeRate } = useQuery<{ key: string; value: string }>({
     queryKey: ["/api/config/exchange_rate"],
     enabled: !!user && user.userType === "admin",
+  });
+
+  const { data: auditEvents = [] } = useQuery<AdminAuditEvent[]>({
+    queryKey: ["/api/admin/audit"],
+    enabled: !!user && user.userType === "admin" && selectedTab === "audit",
   });
 
   // Mutations
@@ -99,6 +156,33 @@ export default function AdminPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
       toast({ title: "Éxito", description: "Estado del usuario actualizado" });
     },
+  });
+
+  const { mutate: changeUserRole } = useMutation({
+    mutationFn: async ({ userId, userType }: { userId: number; userType: "student" | "teacher" | "admin" }) => {
+      await apiRequest("PUT", `/api/admin/users/${userId}/role`, { userType });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/audit"] });
+      toast({ title: "Éxito", description: "Rol del usuario actualizado" });
+    },
+    onError: (error: Error) => toast({ title: "Error", description: error.message, variant: "destructive" }),
+  });
+
+  const { mutate: creditUser, isPending: isCrediting } = useMutation({
+    mutationFn: async ({ userId, amount, reason }: { userId: number; amount: string; reason: string }) => {
+      await apiRequest("POST", `/api/admin/users/${userId}/credits`, { amount, reason });
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/audit"] });
+      setCreditAmounts((values) => ({ ...values, [variables.userId]: "" }));
+      setCreditReasons((values) => ({ ...values, [variables.userId]: "" }));
+      toast({ title: "Saldo abonado", description: "La asignación quedó registrada en auditoría." });
+    },
+    onError: (error: Error) => toast({ title: "Error", description: error.message, variant: "destructive" }),
   });
 
   const { mutate: createProduct } = useMutation({
@@ -333,35 +417,84 @@ export default function AdminPage() {
       </div>
       
       <div className="space-y-3">
-        {allUsers.map((user) => (
-          <Card key={user.id} className="p-4">
+        {allUsers.map((account) => (
+          <Card key={account.id} className="p-4">
             <div className="flex items-center justify-between">
               <div className="flex-1">
                 <div className="flex items-center space-x-2 mb-1">
-                  <p className="font-medium text-gray-900">{user.name}</p>
-                  <Badge variant={user.userType === "admin" ? "default" : "secondary"}>
-                    {user.userType}
+                  <p className="font-medium text-gray-900">{account.name}</p>
+                  <Badge variant={account.userType === "admin" ? "default" : "secondary"}>
+                    {account.userType}
                   </Badge>
-                  {user.isBlocked && (
+                  {account.isBlocked && (
                     <Badge variant="destructive">Bloqueado</Badge>
                   )}
                 </div>
-                <p className="text-sm text-gray-600">{user.email}</p>
-                <p className="text-sm text-gray-500">{user.enrollmentNumber}</p>
+                <p className="text-sm text-gray-600">{account.email}</p>
+                <p className="text-sm text-gray-500">{account.enrollmentNumber}</p>
                 <p className="text-sm font-medium text-red-600">
-                  Saldo: {parseFloat(user.balance).toLocaleString()} AS
+                  Saldo: {parseFloat(account.balance).toLocaleString()} AS
                 </p>
               </div>
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label={`Rol de ${account.name}`}
+                  value={account.userType}
+                  disabled={account.id === user.id}
+                  onChange={(event) => changeUserRole({
+                    userId: account.id,
+                    userType: event.target.value as "student" | "teacher" | "admin",
+                  })}
+                  className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  <option value="student">Estudiante</option>
+                  <option value="teacher">Docente</option>
+                  <option value="admin">Administrador</option>
+                </select>
                 <Button
                   size="sm"
-                  variant={user.isBlocked ? "default" : "destructive"}
-                  onClick={() => blockUser({ userId: user.id, blocked: !user.isBlocked })}
+                  variant={account.isBlocked ? "default" : "destructive"}
+                  onClick={() => blockUser({ userId: account.id, blocked: !account.isBlocked })}
+                  disabled={account.id === user.id}
+                  aria-label={account.isBlocked ? `Desbloquear ${account.name}` : `Bloquear ${account.name}`}
                 >
-                  {user.isBlocked ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                  {account.isBlocked ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
                 </Button>
               </div>
             </div>
+            <form
+              className="mt-4 grid gap-2 sm:grid-cols-[1fr_2fr_auto]"
+              onSubmit={(event) => {
+                event.preventDefault();
+                creditUser({
+                  userId: account.id,
+                  amount: creditAmounts[account.id] || "",
+                  reason: creditReasons[account.id] || "",
+                });
+              }}
+            >
+              <Input
+                type="number"
+                aria-label={`Monto a abonar a ${account.name}`}
+                min="0.01"
+                step="0.01"
+                value={creditAmounts[account.id] || ""}
+                onChange={(event) => setCreditAmounts((values) => ({ ...values, [account.id]: event.target.value }))}
+                placeholder="Monto AS"
+                required
+              />
+              <Input
+                aria-label={`Motivo del abono a ${account.name}`}
+                maxLength={140}
+                value={creditReasons[account.id] || ""}
+                onChange={(event) => setCreditReasons((values) => ({ ...values, [account.id]: event.target.value }))}
+                placeholder="Motivo del abono"
+                required
+              />
+              <Button type="submit" size="sm" disabled={isCrediting || account.isBlocked || account.id === user.id}>
+                Abonar saldo
+              </Button>
+            </form>
           </Card>
         ))}
       </div>
@@ -462,6 +595,29 @@ export default function AdminPage() {
     </div>
   );
 
+  const renderAudit = () => (
+    <div className="space-y-3">
+      <div>
+        <h3 className="text-lg font-semibold text-gray-900">Registro de actividad</h3>
+        <p className="text-sm text-gray-500">Últimas acciones financieras y administrativas.</p>
+      </div>
+      {auditEvents.length ? auditEvents.map((event: any) => (
+        <Card key={event.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="flex items-start gap-3">
+            <ScrollText className="mt-0.5 h-5 w-5 text-gray-500" />
+            <div>
+              <p className="font-medium text-gray-900">{event.action}</p>
+              <p className="text-sm text-gray-500">{event.entityType}{event.entityId ? ` · #${event.entityId}` : ""}</p>
+            </div>
+          </div>
+          <time className="text-xs text-gray-500">
+            {new Date(event.createdAt).toLocaleString("es-CO")}
+          </time>
+        </Card>
+      )) : <Card className="p-6 text-center text-sm text-gray-500">Aún no hay acciones registradas.</Card>}
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-gray-50 pb-20 animate-fade-in">
       {/* Admin Header */}
@@ -503,6 +659,7 @@ export default function AdminPage() {
             { id: "users", label: "Usuarios", icon: Users },
             { id: "products", label: "Productos", icon: Store },
             { id: "news", label: "Noticias", icon: Newspaper },
+            { id: "audit", label: "Auditoría", icon: ScrollText },
           ].map((tab) => (
             <Button
               key={tab.id}
@@ -528,6 +685,7 @@ export default function AdminPage() {
         {selectedTab === "users" && renderUsers()}
         {selectedTab === "products" && renderProducts()}
         {selectedTab === "news" && renderNews()}
+        {selectedTab === "audit" && renderAudit()}
       </div>
 
       {/* Product Dialog */}
@@ -577,11 +735,16 @@ export default function AdminPage() {
             </div>
             <div>
               <Label>Categoría</Label>
-              <Input
+              <select
+                aria-label="Categoría del producto"
                 value={productForm.category}
                 onChange={(e) => setProductForm(prev => ({ ...prev, category: e.target.value }))}
                 required
-              />
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="">Selecciona una categoría</option>
+                {spendingCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+              </select>
             </div>
             <div>
               <Label>URL de Imagen (Opcional)</Label>

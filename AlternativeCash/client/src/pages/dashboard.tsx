@@ -6,24 +6,45 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import BottomNav from "@/components/bottom-nav";
-import { Bell, Settings, Send, QrCode, History, Store } from "lucide-react";
+import { Bell, LogOut, Send, QrCode, History, Store, BarChart3, ShieldCheck } from "lucide-react";
+
+interface DashboardTransaction {
+  id: number;
+  fromUserId: number;
+  toUserId: number;
+  amount: string;
+  createdAt: string;
+  fromUser?: { name?: string; enrollmentNumber?: string } | null;
+  toUser?: { name?: string; enrollmentNumber?: string } | null;
+}
+
+interface DashboardNews {
+  id: number;
+  title: string;
+  content: string;
+  createdAt: string;
+}
+
+interface ExchangeRate {
+  value: string;
+}
 
 export default function DashboardPage() {
   const [, setLocation] = useLocation();
   const { user, isLoading: authLoading, logout } = useAuth();
   const { isOffline, getOfflineData, saveOfflineData } = useOffline();
 
-  const { data: transactions = [] } = useQuery({
+  const { data: transactions = [] } = useQuery<DashboardTransaction[]>({
     queryKey: ["/api/transactions"],
     enabled: !!user && !isOffline,
   });
 
-  const { data: exchangeRate = "300" } = useQuery({
+  const { data: exchangeRate = "300" } = useQuery<string | ExchangeRate>({
     queryKey: ["/api/config/exchange_rate"],
     enabled: !!user && !isOffline,
   });
 
-  const { data: news = [] } = useQuery({
+  const { data: news = [] } = useQuery<DashboardNews[]>({
     queryKey: ["/api/news"],
     enabled: !!user && !isOffline,
   });
@@ -52,7 +73,7 @@ export default function DashboardPage() {
   }
 
   const offlineUser = isOffline ? getOfflineData('user') || user : user;
-  const offlineTransactions = isOffline ? getOfflineData('transactions') || [] : transactions;
+  const offlineTransactions: DashboardTransaction[] = isOffline ? getOfflineData('transactions') || [] : transactions;
   const offlineExchangeRate = isOffline ? getOfflineData('exchange_rate') || "300" : exchangeRate;
 
   const balanceInCOP = (parseFloat(offlineUser.balance) * parseFloat(offlineExchangeRate.value || offlineExchangeRate)).toLocaleString('es-CO');
@@ -62,7 +83,7 @@ export default function DashboardPage() {
     <div className="min-h-screen bg-gray-50 pb-20 animate-fade-in">
       {/* Header */}
       <div className="bg-red-600 text-white p-4 pt-12 pb-6">
-        <div className="flex items-center justify-between mb-4">
+        <div className="mx-auto mb-4 flex max-w-5xl items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" className="text-red-600">
@@ -90,8 +111,9 @@ export default function DashboardPage() {
               size="sm"
               onClick={logout}
               className="p-2 hover:bg-red-700 rounded-lg text-white"
+              aria-label="Cerrar sesión"
             >
-              <Settings className="h-5 w-5" />
+              <LogOut className="h-5 w-5" />
             </Button>
           </div>
         </div>
@@ -103,7 +125,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Balance Card */}
-      <div className="px-4 -mt-4 mb-6">
+      <div className="mx-auto -mt-4 mb-6 max-w-5xl px-4">
         <div className="balance-card text-white p-6 rounded-2xl rose-shadow">
           <div className="flex justify-between items-start mb-4">
             <div>
@@ -139,7 +161,7 @@ export default function DashboardPage() {
       {/* Quick Actions */}
       <div className="px-4 mb-6">
         <h3 className="text-lg font-semibold text-gray-900 mb-4">Acciones Rápidas</h3>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           <Button
             onClick={() => setLocation("/history")}
             variant="outline"
@@ -162,6 +184,30 @@ export default function DashboardPage() {
               <p className="text-xs text-gray-500">Comprar productos</p>
             </div>
           </Button>
+          <Button
+            onClick={() => setLocation("/insights")}
+            variant="outline"
+            className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow flex flex-col items-center space-y-2 h-auto"
+          >
+            <BarChart3 className="h-8 w-8 text-red-600" />
+            <div className="text-center">
+              <p className="font-medium text-gray-900">Finanzas</p>
+              <p className="text-xs text-gray-500">Presupuestos y metas</p>
+            </div>
+          </Button>
+          {user.userType === "admin" && (
+            <Button
+              onClick={() => setLocation("/admin")}
+              variant="outline"
+              className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow flex flex-col items-center space-y-2 h-auto"
+            >
+              <ShieldCheck className="h-8 w-8 text-red-600" />
+              <div className="text-center">
+                <p className="font-medium text-gray-900">Administración</p>
+                <p className="text-xs text-gray-500">Gestiona la comunidad</p>
+              </div>
+            </Button>
+          )}
         </div>
       </div>
 

@@ -2,7 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>AlternApp - Billetera Digital Escolar</title>
     <meta name="description" content="Billetera digital para manejar Alternativos Santarrosanos de forma segura y fácil en el ambiente escolar" />
     
@@ -35,13 +35,6 @@
     <meta name="msapplication-TileColor" content="#DC2626" />
     <meta name="msapplication-TileImage" content="data:image/svg+xml,%3Csvg width='144' height='144' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12 2C13.1 2 14 2.9 14 4C14 5.1 13.1 6 12 6C10.9 6 10 5.1 10 4C10 2.9 10.9 2 12 2M21 9C21 7 19 5.5 16.5 5.5C13.5 5.5 12 7 12 7S10.5 5.5 7.5 5.5C5 5.5 3 7 3 9C3 11.5 12 22 12 22S21 11.5 21 9Z' fill='%23DC2626'/%3E%3C/svg%3E" />
     
-    <!-- Font Awesome for compatibility with design -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
-    
-    <!-- Security Headers -->
-    <meta http-equiv="X-Content-Type-Options" content="nosniff" />
-    <meta http-equiv="X-Frame-Options" content="DENY" />
-    <meta http-equiv="X-XSS-Protection" content="1; mode=block" />
   </head>
   <body class="font-sans antialiased">
     <div id="root"></div>
@@ -77,13 +70,6 @@
             });
         });
         
-        // Handle service worker messages
-        navigator.serviceWorker.addEventListener('message', (event) => {
-          if (event.data && event.data.type === 'SYNC_OFFLINE_DATA') {
-            // Trigger offline data sync in the app
-            window.dispatchEvent(new CustomEvent('sync-offline-data'));
-          }
-        });
       }
       
       // PWA install prompt
@@ -157,24 +143,6 @@
         document.dispatchEvent(new CustomEvent('network-status-change', { detail: { online: false } }));
       });
       
-      // Prevent zooming on form inputs (mobile)
-      document.addEventListener('touchstart', function(event) {
-        if (event.touches.length > 1) {
-          event.preventDefault();
-        }
-      });
-      
-      let lastTouchEnd = 0;
-      document.addEventListener('touchend', function(event) {
-        const now = (new Date()).getTime();
-        if (now - lastTouchEnd <= 300) {
-          event.preventDefault();
-        }
-        lastTouchEnd = now;
-      }, false);
     </script>
-    
-    <!-- This is a replit script which adds a banner on the top of the page when opened in development mode outside the replit environment -->
-    <script type="text/javascript" src="https://replit.com/public/js/replit-dev-banner.js"></script>
   </body>
 </html>

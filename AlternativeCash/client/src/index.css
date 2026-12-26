@@ -57,12 +57,12 @@
 }
 
 .app-container {
-  max-width: 448px;
+  width: min(100%, 1120px);
   margin: 0 auto;
   min-height: 100vh;
-  background: white;
+  background: hsl(210, 20%, 98%);
   position: relative;
-  overflow: hidden;
+  box-shadow: 0 0 48px hsla(222, 47%, 11%, 0.08);
 }
 
 .status-bar {
@@ -71,7 +71,7 @@
   left: 0;
   right: 0;
   z-index: 50;
-  max-width: 448px;
+  max-width: 1120px;
   margin: 0 auto;
 }
 
@@ -83,8 +83,9 @@
   background: white;
   border-top: 1px solid hsl(0, 0%, 90%);
   padding: 0 1rem;
-  max-width: 448px;
+  max-width: 1120px;
   margin: 0 auto;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 @layer base {
@@ -102,7 +103,20 @@
 @media (display-mode: standalone) {
   .app-container {
     padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+@media (min-width: 768px) {
+  .app-container {
+    min-height: 100vh;
+    border-inline: 1px solid hsl(214, 32%, 91%);
+  }
+
+  .bottom-nav {
+    border: 1px solid hsl(214, 32%, 91%);
+    border-bottom: 0;
+    border-radius: 1rem 1rem 0 0;
+    box-shadow: 0 -8px 32px hsla(222, 47%, 11%, 0.06);
   }
 }
 

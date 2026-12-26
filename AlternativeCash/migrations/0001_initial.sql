@@ -81,31 +81,6 @@ CREATE INDEX IF NOT EXISTS idx_news_active ON news(is_active);
 CREATE INDEX IF NOT EXISTS idx_news_created_at ON news(created_at);
 CREATE INDEX IF NOT EXISTS idx_system_config_key ON system_config(key);
 
--- Insert default admin users
-INSERT INTO users (email, password, name, enrollment_number, user_type, balance) VALUES
-('Alteradmin1@alternapp.com', '$2a$10$5Zj8x8yOqGzWGU5K5zKpKe5YoU5K5zKpKe5YoU5K5zKpKe5YoU5K5u', 'Alteradmin1', 'MAT-ADMIN1', 'admin', 500),
-('Alteradmin2@alternapp.com', '$2a$10$5Zj8x8yOqGzWGU5K5zKpKe5YoU5K5zKpKe5YoU5K5zKpKe5YoU5K5u', 'Alteradmin2', 'MAT-ADMIN2', 'admin', 500)
-ON CONFLICT (email) DO NOTHING;
-
 -- Insert default exchange rate configuration
 INSERT INTO system_config (key, value) VALUES ('exchange_rate', '300')
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
-
--- Insert sample products for the store
-INSERT INTO products (name, description, price, stock, category) VALUES
-('Galletas María', 'Paquete individual de galletas María', 15, 50, 'Snacks'),
-('Café Instantáneo', 'Sobre individual de café instantáneo', 10, 30, 'Bebidas'),
-('Bolígrafo Azul', 'Bolígrafo de punta fina color azul', 8, 100, 'Útiles'),
-('Agua Embotellada', 'Botella de agua 500ml', 5, 75, 'Bebidas'),
-('Cuaderno Rayado', 'Cuaderno de 100 hojas rayado', 25, 40, 'Útiles'),
-('Chocolate', 'Barra de chocolate con leche', 20, 35, 'Snacks'),
-('Jugo Natural', 'Jugo natural de frutas 300ml', 12, 25, 'Bebidas'),
-('Lápiz HB', 'Lápiz grafito HB', 5, 80, 'Útiles')
-ON CONFLICT DO NOTHING;
-
--- Insert sample news
-INSERT INTO news (title, content, author_id) VALUES
-('Bienvenidos a AlternApp', 'La nueva plataforma de billetera digital del colegio ya está disponible. Pueden usar sus Alternativos Santarrosanos para comprar en la tienda escolar y realizar transferencias entre estudiantes.', 1),
-('Nuevo horario de atención', 'La tienda escolar tendrá nuevo horario de atención a partir del lunes: 7:00 AM - 12:00 PM y 1:00 PM - 4:00 PM.', 1),
-('Promoción especial', 'Durante esta semana, todos los útiles escolares tienen 10% de descuento. ¡Aprovecha esta oportunidad!', 2)
-ON CONFLICT DO NOTHING;

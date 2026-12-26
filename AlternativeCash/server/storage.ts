@@ -1,7 +1,7 @@
-import { users, transactions, products, purchases, news, systemConfig, type User, type InsertUser, type Transaction, type InsertTransaction, type Product, type InsertProduct, type Purchase, type InsertPurchase, type News, type InsertNews } from "@shared/schema";
+import { users, transactions, products, purchases, news, systemConfig, budgets, savingsGoals, goalContributions, auditEvents, walletAdjustments, registerSchema, type User, type InsertUser, type Transaction, type InsertTransaction, type Product, type InsertProduct, type Purchase, type News, type InsertNews, type Budget, type InsertBudget, type SavingsGoal, type InsertSavingsGoal, type AuditEvent } from "@shared/schema";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { eq, desc, sum, sql, like, ne } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql, sum } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 
 if (!process.env.DATABASE_URL) {
@@ -18,8 +18,10 @@ export interface IStorage {
   getUserById(id: number): Promise<User | undefined>;
   getUserByEnrollment(enrollmentNumber: string): Promise<User | undefined>;
   getAllUsers(): Promise<User[]>;
+  creditWallet(actorId: number, userId: number, amount: string, reason: string): Promise<void>;
   updateUserBalance(userId: number, newBalance: string): Promise<void>;
-  blockUser(userId: number, blocked: boolean): Promise<void>;
+  blockUser(actorId: number, userId: number, blocked: boolean): Promise<void>;
+  changeUserRole(actorId: number, userId: number, userType: "student" | "teacher" | "admin"): Promise<void>;
   verifyPassword(password: string, hashedPassword: string): Promise<boolean>;
   
   // Transaction operations
@@ -35,7 +37,8 @@ export interface IStorage {
   getProductById(id: number): Promise<Product | undefined>;
   
   // Purchase operations
-  createPurchase(purchase: InsertPurchase): Promise<Purchase>;
+  createPurchase(purchase: { userId: number; productId: number; quantity: number }): Promise<Purchase>;
+  createCheckout(userId: number, items: { productId: number; quantity: number }[]): Promise<Purchase[]>;
   getUserPurchases(userId: number): Promise<Purchase[]>;
   
   // News operations
@@ -51,6 +54,15 @@ export interface IStorage {
   // Statistics
   getTotalUsers(): Promise<number>;
   getTotalASInCirculation(): Promise<string>;
+  saveBudget(userId: number, budget: InsertBudget): Promise<Budget>;
+  getBudgets(userId: number): Promise<Budget[]>;
+  deleteBudget(userId: number, budgetId: number): Promise<void>;
+  createSavingsGoal(userId: number, goal: InsertSavingsGoal): Promise<SavingsGoal>;
+  getSavingsGoals(userId: number): Promise<SavingsGoal[]>;
+  updateSavingsGoalBalance(userId: number, goalId: number, amount: string, direction: "deposit" | "withdrawal"): Promise<void>;
+  getSpendingOverview(userId: number): Promise<{ monthly: { month: string; spent: string }[]; categories: { category: string; spent: string }[] }>;
+  createAuditEvent(actorUserId: number, action: string, entityType: string, entityId?: number, details?: Record<string, unknown>): Promise<void>;
+  getRecentAuditEvents(): Promise<AuditEvent[]>;
   
   // Database initialization
   initializeDatabase(): Promise<void>;
@@ -99,7 +111,7 @@ export class DrizzleStorage implements IStorage {
   }
 
   async createUser(userData: InsertUser): Promise<User> {
-    const hashedPassword = await bcrypt.hash(userData.password, 10);
+    const hashedPassword = await bcrypt.hash(userData.password, 12);
     const enrollmentNumber = await this.generateEnrollmentNumber();
     
     const [user] = await db.insert(users).values({
@@ -130,12 +142,86 @@ export class DrizzleStorage implements IStorage {
     return await db.select().from(users).orderBy(users.createdAt);
   }
 
+  async creditWallet(actorId: number, userId: number, amount: string, reason: string): Promise<void> {
+    if (actorId === userId) throw new Error("CANNOT_CREDIT_SELF");
+    await db.transaction(async (tx) => {
+      const [creditedUser] = await tx.update(users)
+        .set({ balance: sql`${users.balance} + ${amount}` })
+        .where(and(eq(users.id, userId), eq(users.isBlocked, false)))
+        .returning({ id: users.id });
+      if (!creditedUser) throw new Error("USER_UNAVAILABLE");
+
+      await tx.insert(walletAdjustments).values({ actorUserId: actorId, userId, amount, reason });
+      await tx.insert(auditEvents).values({
+        actorUserId: actorId,
+        action: "admin.wallet.credited",
+        entityType: "user",
+        entityId: userId,
+        details: { amount, reason },
+      });
+    });
+  }
+
   async updateUserBalance(userId: number, newBalance: string): Promise<void> {
     await db.update(users).set({ balance: newBalance }).where(eq(users.id, userId));
   }
 
-  async blockUser(userId: number, blocked: boolean): Promise<void> {
-    await db.update(users).set({ isBlocked: blocked }).where(eq(users.id, userId));
+  async blockUser(actorId: number, userId: number, blocked: boolean): Promise<void> {
+    if (blocked && actorId === userId) throw new Error("CANNOT_BLOCK_SELF");
+    await db.transaction(async (tx) => {
+      if (blocked) {
+        await tx.select({ id: users.id }).from(users)
+          .where(and(eq(users.userType, "admin"), eq(users.isBlocked, false)))
+          .orderBy(users.id)
+          .for("update");
+      }
+      const [target] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+      if (!target) throw new Error("USER_NOT_FOUND");
+      if (blocked && target.userType === "admin" && !target.isBlocked) {
+        const [adminCount] = await tx.select({ count: sql<number>`count(*)` })
+          .from(users)
+          .where(and(eq(users.userType, "admin"), eq(users.isBlocked, false)));
+        if (Number(adminCount.count) <= 1) throw new Error("LAST_ACTIVE_ADMIN");
+      }
+      await tx.update(users).set({ isBlocked: blocked }).where(eq(users.id, userId));
+      await tx.insert(auditEvents).values({
+        actorUserId: actorId,
+        action: blocked ? "admin.user.blocked" : "admin.user.unblocked",
+        entityType: "user",
+        entityId: userId,
+      });
+    });
+  }
+
+  async changeUserRole(actorId: number, userId: number, userType: "student" | "teacher" | "admin"): Promise<void> {
+    if (actorId === userId && userType !== "admin") throw new Error("CANNOT_DEMOTE_SELF");
+
+    await db.transaction(async (tx) => {
+      if (userType !== "admin") {
+        await tx.select({ id: users.id }).from(users)
+          .where(and(eq(users.userType, "admin"), eq(users.isBlocked, false)))
+          .orderBy(users.id)
+          .for("update");
+      }
+      const [target] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+      if (!target) throw new Error("USER_NOT_FOUND");
+
+      if (target.userType === "admin" && userType !== "admin" && !target.isBlocked) {
+        const [adminCount] = await tx.select({ count: sql<number>`count(*)` })
+          .from(users)
+          .where(and(eq(users.userType, "admin"), eq(users.isBlocked, false)));
+        if (Number(adminCount.count) <= 1) throw new Error("LAST_ACTIVE_ADMIN");
+      }
+
+      await tx.update(users).set({ userType }).where(eq(users.id, userId));
+      await tx.insert(auditEvents).values({
+        actorUserId: actorId,
+        action: "admin.user.role_changed",
+        entityType: "user",
+        entityId: userId,
+        details: { userType },
+      });
+    });
   }
 
   async verifyPassword(password: string, hashedPassword: string): Promise<boolean> {
@@ -143,21 +229,40 @@ export class DrizzleStorage implements IStorage {
   }
 
   async createTransaction(transaction: InsertTransaction): Promise<Transaction> {
-    const [newTransaction] = await db.insert(transactions).values(transaction).returning();
-    
-    // Update balances
-    const fromUser = await this.getUserById(transaction.fromUserId);
-    const toUser = await this.getUserById(transaction.toUserId);
-    
-    if (fromUser && toUser) {
-      const fromNewBalance = (parseFloat(fromUser.balance) - parseFloat(transaction.amount.toString())).toString();
-      const toNewBalance = (parseFloat(toUser.balance) + parseFloat(transaction.amount.toString())).toString();
-      
-      await this.updateUserBalance(transaction.fromUserId, fromNewBalance);
-      await this.updateUserBalance(transaction.toUserId, toNewBalance);
-    }
-    
-    return newTransaction;
+    return db.transaction(async (tx) => {
+      const amount = transaction.amount.toString();
+      const [debitedUser] = await tx.update(users)
+        .set({ balance: sql`${users.balance} - ${amount}` })
+        .where(and(
+          eq(users.id, transaction.fromUserId),
+          gte(users.balance, amount),
+          eq(users.isBlocked, false),
+        ))
+        .returning({ id: users.id });
+
+      if (!debitedUser) {
+        throw new Error("INSUFFICIENT_BALANCE_OR_BLOCKED");
+      }
+
+      const [recipient] = await tx.update(users)
+        .set({ balance: sql`${users.balance} + ${amount}` })
+        .where(and(eq(users.id, transaction.toUserId), eq(users.isBlocked, false)))
+        .returning({ id: users.id });
+
+      if (!recipient) {
+        throw new Error("RECIPIENT_UNAVAILABLE");
+      }
+
+      const [created] = await tx.insert(transactions).values(transaction).returning();
+      await tx.insert(auditEvents).values({
+        actorUserId: transaction.fromUserId,
+        action: "transfer.completed",
+        entityType: "transaction",
+        entityId: created.id,
+        details: { amount, category: transaction.category },
+      });
+      return created;
+    });
   }
 
   async getUserTransactions(userId: number): Promise<Transaction[]> {
@@ -192,27 +297,105 @@ export class DrizzleStorage implements IStorage {
     return product;
   }
 
-  async createPurchase(purchaseData: InsertPurchase): Promise<Purchase> {
-    const receiptCode = `REC-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
-    
-    const [purchase] = await db.insert(purchases).values({
-      ...purchaseData,
-      receiptCode,
-    }).returning();
-    
-    // Update user balance and product stock
-    const user = await this.getUserById(purchaseData.userId);
-    const product = await this.getProductById(purchaseData.productId);
-    
-    if (user && product) {
-      const newBalance = (parseFloat(user.balance) - parseFloat(purchaseData.totalAmount.toString())).toString();
-      const newStock = product.stock - (purchaseData.quantity || 1);
-      
-      await this.updateUserBalance(purchaseData.userId, newBalance);
-      await this.updateProduct(purchaseData.productId, { stock: newStock });
-    }
-    
-    return purchase;
+  async createPurchase(purchaseData: { userId: number; productId: number; quantity: number }): Promise<Purchase> {
+    return db.transaction(async (tx) => {
+      const [user] = await tx.select().from(users)
+        .where(and(eq(users.id, purchaseData.userId), eq(users.isBlocked, false)))
+        .for("update");
+      const [product] = await tx.select().from(products)
+        .where(and(eq(products.id, purchaseData.productId), eq(products.isActive, true)))
+        .for("update");
+
+      if (!user) throw new Error("USER_UNAVAILABLE");
+      if (!product) throw new Error("PRODUCT_UNAVAILABLE");
+      if (!Number.isInteger(purchaseData.quantity) || purchaseData.quantity < 1) {
+        throw new Error("INVALID_QUANTITY");
+      }
+      if (product.stock < purchaseData.quantity) throw new Error("INSUFFICIENT_STOCK");
+
+      const unitPriceCents = Math.round(Number(product.price) * 100);
+      const totalAmount = ((unitPriceCents * purchaseData.quantity) / 100).toFixed(2);
+      if (Number(user.balance) < Number(totalAmount)) throw new Error("INSUFFICIENT_BALANCE");
+
+      const receiptCode = `REC-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const [purchase] = await tx.insert(purchases).values({
+        ...purchaseData,
+        totalAmount,
+        receiptCode,
+      }).returning();
+
+      await tx.update(users)
+        .set({ balance: sql`${users.balance} - ${totalAmount}` })
+        .where(eq(users.id, purchaseData.userId));
+      await tx.update(products)
+        .set({ stock: product.stock - purchaseData.quantity })
+        .where(eq(products.id, purchaseData.productId));
+      await tx.insert(auditEvents).values({
+        actorUserId: purchaseData.userId,
+        action: "purchase.completed",
+        entityType: "purchase",
+        entityId: purchase.id,
+        details: { amount: totalAmount, quantity: purchaseData.quantity },
+      });
+
+      return purchase;
+    });
+  }
+
+  async createCheckout(userId: number, items: { productId: number; quantity: number }[]): Promise<Purchase[]> {
+    return db.transaction(async (tx) => {
+      const [user] = await tx.select().from(users)
+        .where(and(eq(users.id, userId), eq(users.isBlocked, false)))
+        .for("update");
+      if (!user) throw new Error("USER_UNAVAILABLE");
+
+      const lockedProducts = new Map<number, Product>();
+      for (const item of [...items].sort((left, right) => left.productId - right.productId)) {
+        const [product] = await tx.select().from(products)
+          .where(and(eq(products.id, item.productId), eq(products.isActive, true)))
+          .for("update");
+        if (!product) throw new Error("PRODUCT_UNAVAILABLE");
+        if (product.stock < item.quantity) throw new Error("INSUFFICIENT_STOCK");
+        lockedProducts.set(product.id, product);
+      }
+
+      const totalCents = items.reduce((sumCents, item) => {
+        const product = lockedProducts.get(item.productId)!;
+        return sumCents + Math.round(Number(product.price) * 100) * item.quantity;
+      }, 0);
+      const totalAmount = (totalCents / 100).toFixed(2);
+      if (Number(user.balance) < Number(totalAmount)) throw new Error("INSUFFICIENT_BALANCE");
+
+      await tx.update(users)
+        .set({ balance: sql`${users.balance} - ${totalAmount}` })
+        .where(eq(users.id, userId));
+
+      const createdPurchases: Purchase[] = [];
+      for (const item of items) {
+        const product = lockedProducts.get(item.productId)!;
+        await tx.update(products)
+          .set({ stock: product.stock - item.quantity })
+          .where(eq(products.id, product.id));
+
+        const itemTotal = ((Math.round(Number(product.price) * 100) * item.quantity) / 100).toFixed(2);
+        const [purchase] = await tx.insert(purchases).values({
+          userId,
+          productId: product.id,
+          quantity: item.quantity,
+          totalAmount: itemTotal,
+          receiptCode: `REC-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+        }).returning();
+        createdPurchases.push(purchase);
+      }
+
+      await tx.insert(auditEvents).values({
+        actorUserId: userId,
+        action: "purchase.checkout_completed",
+        entityType: "checkout",
+        details: { totalAmount, itemCount: createdPurchases.length },
+      });
+      return createdPurchases;
+    });
   }
 
   async getUserPurchases(userId: number): Promise<Purchase[]> {
@@ -257,33 +440,198 @@ export class DrizzleStorage implements IStorage {
   }
 
   async getTotalASInCirculation(): Promise<string> {
-    const result = await db.select({ total: sum(users.balance) }).from(users);
-    return result[0]?.total || "0";
+    const [wallets] = await db.select({ total: sum(users.balance) }).from(users);
+    const [goals] = await db.select({ total: sum(savingsGoals.savedAmount) }).from(savingsGoals);
+    return (Number(wallets?.total || "0") + Number(goals?.total || "0")).toFixed(2);
+  }
+
+  async saveBudget(userId: number, budget: InsertBudget): Promise<Budget> {
+    return db.transaction(async (tx) => {
+      const [savedBudget] = await tx.insert(budgets).values({ ...budget, userId })
+        .onConflictDoUpdate({
+          target: [budgets.userId, budgets.category],
+          set: { monthlyLimit: budget.monthlyLimit },
+        }).returning();
+      await tx.insert(auditEvents).values({
+        actorUserId: userId,
+        action: "budget.saved",
+        entityType: "budget",
+        entityId: savedBudget.id,
+        details: { category: savedBudget.category, monthlyLimit: savedBudget.monthlyLimit },
+      });
+      return savedBudget;
+    });
+  }
+
+  async getBudgets(userId: number): Promise<Budget[]> {
+    return db.select().from(budgets).where(eq(budgets.userId, userId)).orderBy(budgets.category);
+  }
+
+  async deleteBudget(userId: number, budgetId: number): Promise<void> {
+    await db.transaction(async (tx) => {
+      const [deleted] = await tx.delete(budgets)
+        .where(and(eq(budgets.id, budgetId), eq(budgets.userId, userId)))
+        .returning();
+      if (deleted) {
+        await tx.insert(auditEvents).values({
+          actorUserId: userId,
+          action: "budget.deleted",
+          entityType: "budget",
+          entityId: deleted.id,
+        });
+      }
+    });
+  }
+
+  async createSavingsGoal(userId: number, goal: InsertSavingsGoal): Promise<SavingsGoal> {
+    return db.transaction(async (tx) => {
+      const [createdGoal] = await tx.insert(savingsGoals).values({ ...goal, userId }).returning();
+      await tx.insert(auditEvents).values({
+        actorUserId: userId,
+        action: "savings_goal.created",
+        entityType: "savings_goal",
+        entityId: createdGoal.id,
+        details: { targetAmount: createdGoal.targetAmount },
+      });
+      return createdGoal;
+    });
+  }
+
+  async getSavingsGoals(userId: number): Promise<SavingsGoal[]> {
+    return db.select().from(savingsGoals)
+      .where(eq(savingsGoals.userId, userId))
+      .orderBy(desc(savingsGoals.createdAt));
+  }
+
+  async updateSavingsGoalBalance(
+    userId: number,
+    goalId: number,
+    amount: string,
+    direction: "deposit" | "withdrawal",
+  ): Promise<void> {
+    await db.transaction(async (tx) => {
+      const [goal] = await tx.select().from(savingsGoals)
+        .where(and(eq(savingsGoals.id, goalId), eq(savingsGoals.userId, userId)))
+        .for("update");
+      if (!goal) throw new Error("GOAL_NOT_FOUND");
+
+      const amountCents = Math.round(Number(amount) * 100);
+      const savedCents = Math.round(Number(goal.savedAmount) * 100);
+      const targetCents = Math.round(Number(goal.targetAmount) * 100);
+
+      if (direction === "deposit") {
+        if (savedCents + amountCents > targetCents) throw new Error("GOAL_TARGET_EXCEEDED");
+        const [debitedUser] = await tx.update(users)
+          .set({ balance: sql`${users.balance} - ${amount}` })
+          .where(and(eq(users.id, userId), gte(users.balance, amount), eq(users.isBlocked, false)))
+          .returning({ id: users.id });
+        if (!debitedUser) throw new Error("INSUFFICIENT_BALANCE_OR_BLOCKED");
+        await tx.update(savingsGoals)
+          .set({ savedAmount: sql`${savingsGoals.savedAmount} + ${amount}` })
+          .where(eq(savingsGoals.id, goalId));
+      } else {
+        if (amountCents > savedCents) throw new Error("INSUFFICIENT_GOAL_BALANCE");
+        const [creditedUser] = await tx.update(users)
+          .set({ balance: sql`${users.balance} + ${amount}` })
+          .where(and(eq(users.id, userId), eq(users.isBlocked, false)))
+          .returning({ id: users.id });
+        if (!creditedUser) throw new Error("USER_UNAVAILABLE");
+        await tx.update(savingsGoals)
+          .set({ savedAmount: sql`${savingsGoals.savedAmount} - ${amount}` })
+          .where(eq(savingsGoals.id, goalId));
+      }
+
+      await tx.insert(goalContributions).values({ goalId, userId, amount, direction });
+      await tx.insert(auditEvents).values({
+        actorUserId: userId,
+        action: `savings_goal.${direction}`,
+        entityType: "savings_goal",
+        entityId: goalId,
+        details: { amount },
+      });
+    });
+  }
+
+  async getSpendingOverview(userId: number): Promise<{
+    monthly: { month: string; spent: string }[];
+    categories: { category: string; spent: string }[];
+  }> {
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
+    const transferRows = await db.select({
+      month: sql<string>`to_char(date_trunc('month', ${transactions.createdAt}), 'YYYY-MM')`,
+      category: transactions.category,
+      spent: sql<string>`coalesce(sum(${transactions.amount}), 0)`,
+    }).from(transactions)
+      .where(and(eq(transactions.fromUserId, userId), gte(transactions.createdAt, start)))
+      .groupBy(sql`date_trunc('month', ${transactions.createdAt})`, transactions.category);
+    const purchaseRows = await db.select({
+      month: sql<string>`to_char(date_trunc('month', ${purchases.createdAt}), 'YYYY-MM')`,
+      category: products.category,
+      spent: sql<string>`coalesce(sum(${purchases.totalAmount}), 0)`,
+    }).from(purchases)
+      .innerJoin(products, eq(purchases.productId, products.id))
+      .where(and(eq(purchases.userId, userId), gte(purchases.createdAt, start)))
+      .groupBy(sql`date_trunc('month', ${purchases.createdAt})`, products.category);
+
+    const monthTotals = new Map<string, number>();
+    const categoryTotals = new Map<string, number>();
+    const currentMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+    const addSpending = (rows: { month: string; category: string; spent: string }[]) => {
+      for (const row of rows) {
+        const value = Number(row.spent);
+        monthTotals.set(row.month, (monthTotals.get(row.month) || 0) + value);
+        if (row.month === currentMonth) {
+          categoryTotals.set(row.category, (categoryTotals.get(row.category) || 0) + value);
+        }
+      }
+    };
+    addSpending(transferRows);
+    addSpending(purchaseRows);
+
+    const monthly = Array.from({ length: 6 }, (_, index) => {
+      const monthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5 + index, 1));
+      const month = `${monthDate.getUTCFullYear()}-${String(monthDate.getUTCMonth() + 1).padStart(2, "0")}`;
+      return { month, spent: (monthTotals.get(month) || 0).toFixed(2) };
+    });
+
+    return {
+      monthly,
+      categories: Array.from(categoryTotals.entries())
+        .map(([category, spent]) => ({ category, spent: spent.toFixed(2) }))
+        .sort((left, right) => Number(right.spent) - Number(left.spent)),
+    };
+  }
+
+  async createAuditEvent(
+    actorUserId: number,
+    action: string,
+    entityType: string,
+    entityId?: number,
+    details: Record<string, unknown> = {},
+  ): Promise<void> {
+    await db.insert(auditEvents).values({ actorUserId, action, entityType, entityId, details });
+  }
+
+  async getRecentAuditEvents(): Promise<AuditEvent[]> {
+    return db.select().from(auditEvents).orderBy(desc(auditEvents.createdAt)).limit(100);
   }
 
   async initializeDatabase(): Promise<void> {
-    // Create admin users if they don't exist
-    const admin1 = await this.getUserByEmail("Alteradmin1@alternapp.com");
-    if (!admin1) {
-      await db.insert(users).values({
-        email: "Alteradmin1@alternapp.com",
-        password: await bcrypt.hash("Altern-App-SRL-admin", 10),
-        name: "Alteradmin1",
-        enrollmentNumber: "MAT-ADMIN1",
-        userType: "admin",
-        balance: "500",
-      });
+    const bootstrapEmail = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
+    const bootstrapPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+    if (Boolean(bootstrapEmail) !== Boolean(bootstrapPassword)) {
+      throw new Error("BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be set together");
     }
-
-    const admin2 = await this.getUserByEmail("Alteradmin2@alternapp.com");
-    if (!admin2) {
-      await db.insert(users).values({
-        email: "Alteradmin2@alternapp.com",
-        password: await bcrypt.hash("Altern-App-SRL-admin", 10),
-        name: "Alteradmin2",
-        enrollmentNumber: "MAT-ADMIN2",
+    if (bootstrapEmail && bootstrapPassword && !(await this.getUserByEmail(bootstrapEmail))) {
+      const bootstrapAdmin = registerSchema.parse({
+        email: bootstrapEmail,
+        password: bootstrapPassword,
+        name: process.env.BOOTSTRAP_ADMIN_NAME?.trim() || "AlternApp Admin",
+      });
+      await this.createUser({
+        ...bootstrapAdmin,
         userType: "admin",
-        balance: "500",
       });
     }
 

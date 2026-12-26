@@ -36,9 +36,16 @@ AlternApp is a digital wallet application designed for school environments, enab
 
 ### Transaction System
 - **Digital Wallet**: Decimal-based balance tracking with PostgreSQL precision
-- **Money Transfers**: Peer-to-peer transfers between users using enrollment numbers
+- **Money Transfers**: Validated, atomic peer-to-peer transfers using enrollment numbers
 - **Transaction History**: Complete audit trail of all financial activities
-- **QR Code Integration**: QR code generation and scanning for easy transfers
+- **QR Code Integration**: Generated enrollment QR codes with camera scanning where supported
+- **Checkout**: Cart purchases lock inventory and charge the wallet atomically
+
+### Personal Finance
+- **Budgets**: Monthly spending limits tracked by category
+- **Savings Goals**: Goal deposits and withdrawals update wallet and goal balances in one transaction
+- **Analytics**: Six-month spending charts and current-month category totals
+- **Audit Log**: Financial and administrator actions are visible to administrators
 
 ### Store Management
 - **Product Catalog**: Items with categories, pricing, stock management
@@ -47,15 +54,15 @@ AlternApp is a digital wallet application designed for school environments, enab
 - **Receipt Codes**: Unique codes for item collection verification
 
 ### Administrative Features
-- **User Management**: Block/unblock users, view all accounts
+- **User Management**: Assign roles, block/unblock accounts, and issue reasoned wallet credits
 - **Financial Oversight**: Transaction monitoring and reporting
 - **Content Management**: News and announcements system
 - **System Configuration**: Exchange rates and system settings
 
 ### Offline Capabilities
-- **Data Caching**: Critical user data stored locally for offline access
-- **Sync Mechanism**: Automatic synchronization when connection is restored
-- **Offline Indicators**: User interface adapts to connection status
+- **Data Caching**: Limited, non-authoritative user data stored locally for display
+- **Financial Safety**: Transfers and purchases require a live connection and are never queued
+- **API Privacy**: Authenticated API responses are not cached by the service worker
 
 ## Data Flow
 
@@ -88,7 +95,9 @@ AlternApp is a digital wallet application designed for school environments, enab
 ### Environment Configuration
 - **Development**: `npm run dev` runs both frontend and backend with hot reload
 - **Production**: `npm run start` serves built application
-- **Database**: `npm run db:push` applies schema changes
+- **Database**: `npm run db:migrate` applies versioned SQL migrations
+- **Sessions**: `DATABASE_URL` and a strong `SESSION_SECRET` are required
+- **Administrator**: Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` once for initial setup; self-registration cannot assign privileged roles
 
 ### Replit Integration
 - **Autoscale Deployment**: Configured for Replit's autoscale deployment target
@@ -100,10 +109,9 @@ AlternApp is a digital wallet application designed for school environments, enab
 ```
 Changelog:
 - June 15, 2025. Initial setup and complete implementation
-- June 15, 2025. Fixed administrative account authentication (admin123/admin456)
-- June 15, 2025. Corrected enrollment number generation system
-- June 15, 2025. Resolved user registration issues
-- June 15, 2025. Application fully operational with all core features
+- Added secure administrator provisioning, role controls, and activity auditing
+- Added category budgets, savings goals, and six-month financial analytics
+- Added atomic transfers and multi-item checkout
 ```
 
 ## User Preferences
